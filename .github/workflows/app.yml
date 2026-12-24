@@ -46,22 +46,28 @@ jobs:
       - name: Instalar e abrir
         shell: pwsh
         run: |
+          function Falhar($porque) { "::error::$porque"; exit 1 }
           $setup = Get-Item release/Velum-Setup-*.exe
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
           $pasta = Join-Path $env:LOCALAPPDATA 'Programs/velum-desktop'
           foreach ($f in 'Velum.exe', 'resources/audiocap.exe', 'resources/inputctl.exe', 'resources/app-update.yml') {
-            if (-not (Test-Path (Join-Path $pasta $f))) { throw "Faltou $f na instalação" }
+            if (-not (Test-Path (Join-Path $pasta $f))) { Falhar "Faltou $f na instalação" }
           }
           $app = Start-Process (Join-Path $pasta 'Velum.exe') -ArgumentList '--remote-debugging-port=9222' -PassThru
-          $url = $null
-          foreach ($i in 1..40) {
+          $abertas = @()
+          foreach ($i in 1..60) {
             Start-Sleep 1
-            if ($app.HasExited) { throw "O app fechou sozinho (código $($app.ExitCode))" }
-            try { $url = (Invoke-RestMethod http://127.0.0.1:9222/json | Where-Object type -eq page | Select-Object -First 1).url } catch { }
-            if ($url -like 'https://velum.hiramachi.dev/*') { break }
+            if ($app.HasExited) { Falhar "O app fechou sozinho (código $($app.ExitCode))" }
+            try {
+              $lista = (Invoke-WebRequest http://127.0.0.1:9222/json -TimeoutSec 5).Content | ConvertFrom-Json
+              $abertas = @($lista | ForEach-Object { "$($_.type) $($_.url)" })
+            } catch { $abertas = @("sem resposta: $($_.Exception.Message)") }
+            if ($abertas -like 'page https://velum.hiramachi.dev/*') { break }
           }
-          if ($url -notlike 'https://velum.hiramachi.dev/*') { throw "O app abriu, mas não chegou ao site (página: $url)" }
-          "Instalou, abriu e carregou $url"
+          if (-not ($abertas -like 'page https://velum.hiramachi.dev/*')) {
+            Falhar "O app abriu, mas não chegou ao site. Páginas: $($abertas -join '; ')"
+          }
+          "Instalou e abriu em $i s: $($abertas -join '; ')"
           Stop-Process -Id $app.Id -Force
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
