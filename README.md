@@ -1,20 +1,64 @@
 # Velum para Windows
 
-Instaladores do app desktop do [Velum](https://velum.hiramachi.dev), que compartilha
-a sua tela por um link. Quem assiste não instala nada: abre o link no navegador.
+O app desktop do [Velum](https://velum.hiramachi.dev), que compartilha a sua tela por
+um link. Quem assiste não instala nada: abre o link no navegador.
 
 **[Baixar a última versão](https://github.com/Hiramachi1/Velum-App/releases/latest)**
 (o arquivo `Velum-Setup-….exe`)
 
-Com o app você também pode:
+Este repositório tem o código do app, para você ler antes de baixar.
 
-- compartilhar o som do computador ou só o dos programas que escolher;
-- passar o teclado, o mouse ou um controle para quem assiste, e jogar junto.
+## O que o app faz a mais que o navegador
+
+- Compartilha o som do computador ou só o dos programas que você escolher.
+- Passa o teclado, o mouse ou um controle para quem assiste, para jogar junto.
+- Fica na bandeja, com um atalho para começar e parar de compartilhar
+  (Ctrl+Shift+S).
+
+## Onde olhar
+
+| Arquivo | O que faz |
+|---|---|
+| `main.js` | A janela, a bandeja, os atalhos, o seletor de tela e a atualização |
+| `control.js` | O controle remoto: quem pode, o pedido de permissão e o corte |
+| `preload.js` | Tudo o que o site consegue pedir ao app. O que não está aqui, ele não alcança |
+| `native/inputctl.cpp` | Aplica o teclado, o mouse e os controles virtuais no Windows |
+| `native/audiocap.cpp` | Captura o som dos programas escolhidos |
+| `native/vigem/` | Biblioteca de terceiros dos controles virtuais (licença MIT) |
+
+**O que não está aqui:** a interface. O app abre o site `velum.hiramachi.dev`, e o
+código do site fica em outro repositório, que é privado. Por isso os limites ficam no
+app, e não no site:
+
+- teclado e mouse só são liberados depois de um "sim" numa janela do próprio app;
+- só valem enquanto você compartilha, e só sobre a tela ou a janela escolhida;
+- **Ctrl+Shift+X** corta tudo na hora;
+- dentro do app só carregam páginas e scripts do Velum.
+
+## Com quem ele se comunica
+
+- `velum.hiramachi.dev`: o site, e o servidor que apresenta uma pessoa à outra;
+- um servidor STUN do Google, que diz a cada computador qual é o endereço dele na
+  internet, como em qualquer chamada de vídeo no navegador;
+- as pessoas da transmissão: vídeo, som e comandos vão direto de um computador para
+  o outro;
+- GitHub: procura versões novas do app e, só se você aceitar, baixa o driver
+  [ViGEmBus](https://github.com/nefarius/ViGEmBus) dos controles virtuais.
 
 ## Ao instalar
 
 O instalador ainda não tem assinatura digital, então o Windows pode avisar que não
 reconhece o app. Se você baixou desta página, clique em **Mais informações** e em
-**Executar assim mesmo**.
+**Executar assim mesmo**. Depois de instalado, o app se atualiza sozinho.
 
-Depois de instalado, o app se atualiza sozinho.
+## Gerar você mesmo
+
+Precisa de Node 20 ou mais novo e do Visual Studio Build Tools com C++.
+
+```powershell
+npm ci
+npm run native
+npm start
+```
+
+`npm run dist` gera o instalador em `release/`.

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self'">
+<title>Escolha o que compartilhar</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #e8e8ee;
+    background: rgba(0, 0, 0, .7); display: flex; align-items: center; justify-content: center;
+    padding: 24px; user-select: none; animation: fade .15s ease-out;
+  }
+  .card {
+    width: min(760px, 100%); max-height: min(600px, 100%); display: flex; flex-direction: column;
+    background: #15151c; border-radius: 14px; box-shadow: 0 16px 48px rgba(0, 0, 0, .55);
+    overflow: hidden; animation: pop .18s cubic-bezier(.2, .9, .3, 1.2);
+  }
+  header { padding: 20px 20px 0; position: relative; }
+  h1 { font-size: 19px; margin: 0 0 4px; font-weight: 700; text-align: center; }
+  .sub { margin: 0 0 16px; color: #8a8a99; font-size: 13px; text-align: center; }
+  #close {
+    position: absolute; top: 14px; right: 14px; width: 32px; height: 32px; border: 0; border-radius: 8px;
+    background: transparent; color: #8a8a99; cursor: pointer; font-size: 20px; line-height: 1;
+  }
+  #close:hover { background: #22222c; color: #fff; }
+  .tabs { display: flex; gap: 4px; background: #0e0e14; padding: 4px; border-radius: 10px; }
+  .tabs button {
+    flex: 1; background: transparent; color: #9a9aa8; border: 0; padding: 8px 14px; border-radius: 7px;
+    cursor: pointer; font: inherit; font-weight: 600;
+  }
+  .tabs button:hover { color: #e8e8ee; }
+  .tabs button.on { background: #2b2b38; color: #fff; }
+  main {
+    flex: 1; overflow: auto; padding: 16px 20px; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-content: start;
+  }
+  main::-webkit-scrollbar { width: 8px; }
+  main::-webkit-scrollbar-thumb { background: #2b2b38; border-radius: 4px; }
+  .src {
+    background: #1c1c26; border: 2px solid transparent; border-radius: 10px; padding: 8px; cursor: pointer;
+    text-align: left; color: inherit; font: inherit; transition: background .1s, border-color .1s;
+  }
+  .src:hover { background: #24242f; }
+  .src.on { border-color: #7c6cff; background: #22223a; }
+  .src:focus-visible { outline: 2px solid #7c6cff; outline-offset: 2px; }
+  .thumb {
+    aspect-ratio: 16/9; background: #000; border-radius: 6px; display: flex; align-items: center;
+    justify-content: center; overflow: hidden;
+  }
+  .thumb img { max-width: 100%; max-height: 100%; }
+  .name { display: flex; gap: 7px; align-items: center; margin-top: 8px; white-space: nowrap; overflow: hidden; font-weight: 500; }
+  .name img { width: 18px; height: 18px; flex: none; }
+  .name span { overflow: hidden; text-overflow: ellipsis; }
+  footer {
+    padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    background: #111117;
+  }
+  .note { color: #8a8a99; font-size: 12px; }
+  .sound { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+  .sound input { position: absolute; opacity: 0; pointer-events: none; }
+  .switch { flex: none; width: 36px; height: 20px; border-radius: 10px; background: #3a3a48; position: relative; transition: background .15s; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .sound input:checked + .switch { background: #7c6cff; }
+  .sound input:checked + .switch::after { transform: translateX(16px); }
+  .sound input:focus-visible + .switch { outline: 2px solid #7c6cff; outline-offset: 2px; }
+  .actions { display: flex; gap: 8px; flex: none; }
+  .actions button { border: 0; padding: 9px 18px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+  #cancel { background: transparent; color: #ddd; }
+  #cancel:hover { text-decoration: underline; }
+  #go { background: #7c6cff; color: #fff; }
+  #go:hover:not(:disabled) { background: #6b5bf0; }
+  #go:disabled { opacity: .4; cursor: default; }
+  .empty { color: #8a8a99; grid-column: 1 / -1; text-align: center; padding: 40px 0; }
+  /* Tela inteira com som: de quais apps. Um botão por app, ligado = entra. */
+  .apps { padding: 10px 20px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-top: 1px solid #22222c; }
+  .apps[hidden] { display: none; }
+  .apps .note { margin-right: 4px; }
+  .app {
+    display: inline-flex; align-items: center; gap: 6px; max-width: 180px; padding: 5px 10px 5px 7px;
+    border: 1px solid #3a3a48; border-radius: 999px; background: #22223a; color: #e8e8ee;
+    font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .app img { width: 16px; height: 16px; flex: none; }
+  .app span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app:hover { border-color: #7c6cff; }
+  .app[aria-pressed="false"] { background: transparent; color: #6f6f80; border-style: dashed; }
+  .app[aria-pressed="false"] span { text-decoration: line-through; }
+  .app[aria-pressed="false"] img { filter: grayscale(1); opacity: .5; }
+  .app:focus-visible { outline: 2px solid #7c6cff; outline-offset: 2px; }
+  @keyframes fade { from { background: rgba(0, 0, 0, 0); } }
+  @keyframes pop { from { transform: scale(.94); opacity: 0; } }
+</style>
+</head>
+<body>
+<div class="card" role="dialog" aria-modal="true" aria-labelledby="title">
+  <header>
+    <h1 id="title">Compartilhar tela</h1>
+    <p class="sub">Escolha uma tela inteira ou a janela de um aplicativo</p>
+    <button id="close" aria-label="Fechar">×</button>
+    <div class="tabs">
+      <button data-kind="window" class="on">Aplicativos</button>
+      <button data-kind="screen">Telas</button>
+    </div>
+  </header>
+  <main id="grid"><p class="empty">Carregando…</p></main>
+  <section class="apps" id="apps" hidden aria-label="Apps no som"></section>
+  <footer>
+    <label class="sound">
+      <input type="checkbox" id="sound" checked>
+      <span class="switch" aria-hidden="true"></span>
+      <span><b>Compartilhar som</b><br><span class="note" id="note"></span></span>
+    </label>
+    <div class="actions">
+      <button id="cancel">Cancelar</button>
+      <button id="go" disabled>Compartilhar</button>
+    </div>
+  </footer>
+</div>
+<script src="picker.js"></script>
+</body>
+</html>

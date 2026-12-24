@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Velum</title>
+<!-- Mostrada pelo main.js quando o site não carrega. Fica dentro do app, então
+     funciona sem rede; e, como a janela não tem moldura, traz a própria barra
+     de título (arrastar, minimizar, maximizar, fechar), igual ao header do site. -->
+<style>
+  :root { --bg: #0d1017; --panel: #161b26; --line: #262d3d; --text: #e6e9ef; --muted: #8b93a7; --accent: #4f8cff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; overflow: hidden;
+    background: radial-gradient(1200px 700px at 50% -20%, #1b2536, var(--bg));
+    color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+  }
+  header {
+    flex: none; height: 54px; display: flex; align-items: center; gap: 12px;
+    padding-left: 18px; background: var(--bg); border-bottom: 1px solid var(--line);
+    -webkit-app-region: drag;
+  }
+  header img { width: 24px; height: 24px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; flex: 1; }
+  .winctl { display: flex; align-self: stretch; -webkit-app-region: no-drag; }
+  .winctl[hidden] { display: none; }
+  .winctl button {
+    width: 46px; height: 100%; display: grid; place-items: center;
+    border: none; background: transparent; color: var(--text); cursor: pointer;
+  }
+  .winctl button:hover { background: #1e2534; }
+  .winctl button.close:hover { background: #c42b1c; color: #fff; }
+  main { flex: 1; display: grid; place-items: center; padding: 16px 18px; }
+  .card {
+    width: min(460px, 100%); text-align: center; padding: 32px 28px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  }
+  .card svg.big { color: var(--muted); margin-bottom: 8px; }
+  .card h2 { font-size: 21px; margin: 0 0 6px; font-weight: 600; }
+  .card p { color: var(--muted); margin: 0 0 22px; }
+  .card button {
+    font: inherit; font-weight: 550; border: none; border-radius: 9px; padding: 10px 22px;
+    background: var(--accent); color: #fff; cursor: pointer;
+  }
+  .card button:hover:not(:disabled) { background: #3d7bf0; }
+  .card button:disabled { opacity: .5; cursor: default; }
+  .hint { margin-top: 14px; font-size: 13px; color: var(--muted); min-height: 20px; }
+</style>
+</head>
+<body>
+  <header>
+    <img src="build/icon.png" alt="">
+    <h1>Velum</h1>
+    <div class="winctl" hidden>
+      <button type="button" data-act="minimize" aria-label="Minimizar">
+        <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 5.5h10"/></svg>
+      </button>
+      <button type="button" data-act="toggleMaximize" aria-label="Maximizar">
+        <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg>
+      </button>
+      <button type="button" data-act="close" class="close" aria-label="Fechar">
+        <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="card" role="alert">
+      <svg class="big" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 8.8a15 15 0 0 1 4.2-2.6M9.6 5.2A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 3.4-2M14 10.2a10 10 0 0 1 5 2.3M8.5 16a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"/>
+      </svg>
+      <h2>Sem conexão</h2>
+      <p>Não deu para falar com o Velum. Confira a internet; assim que ela voltar, a página abre sozinha.</p>
+      <button type="button" id="retry">Tentar de novo</button>
+      <div class="hint" id="hint" aria-live="polite"></div>
+    </div>
+  </main>
+
+<script>
+  const app = window.velumDesktop;
+  const origin = new URLSearchParams(location.search).get('origin');
+  const retry = document.getElementById('retry');
+  const hint = document.getElementById('hint');
+
+  const win = app && app.windowControls;
+  if (win) {
+    document.querySelector('.winctl').hidden = false;
+    document.querySelectorAll('.winctl button').forEach((b) => {
+      b.addEventListener('click', () => win[b.dataset.act]());
+    });
+  }
+
+  // Voltar é o processo principal recarregar o endereço que falhou.
+  function go() {
+    retry.disabled = true;
+    hint.textContent = 'Conectando…';
+    if (app && app.retry) app.retry();
+  }
+  retry.addEventListener('click', go);
+
+  // Volta sozinha: quando o sistema diz que a rede voltou, e a cada poucos
+  // segundos testando o próprio site (a rede pode estar de pé e o site não).
+  let busy = false;
+  async function probe() {
+    if (busy || !origin) return;
+    busy = true;
+    try {
+      await fetch(origin, { mode: 'no-cors', cache: 'no-store' });
+      go();
+    } catch {
+      // ainda fora
+    } finally {
+      busy = false;
+    }
+  }
+  window.addEventListener('online', probe);
+  setInterval(probe, 5000);
+</script>
+</body>
+</html>

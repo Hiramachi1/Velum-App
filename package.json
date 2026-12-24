@@ -1,0 +1,80 @@
+{
+  "name": "velum-desktop",
+  "productName": "Velum",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Velum para desktop: compartilhamento de tela com seletor nativo e som do sistema",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "cross-env VELUM_URL=http://localhost:5173 electron .",
+    "native": "native\\build.cmd",
+    "icon": "electron scripts/icon.js",
+    "dist": "npm run native && electron-builder --win",
+    "release": "npm run native && electron-builder --win --publish always"
+  },
+  "build": {
+    "appId": "dev.hiramachi.velum",
+    "productName": "Velum",
+    "files": [
+      "main.js",
+      "control.js",
+      "preload.js",
+      "picker-preload.js",
+      "picker.html",
+      "picker.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "protocols": [
+      {
+        "name": "Velum",
+        "schemes": [
+          "velum"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "extraResources": [
+      {
+        "from": "native/bin/audiocap.exe",
+        "to": "audiocap.exe"
+      },
+      {
+        "from": "native/bin/inputctl.exe",
+        "to": "inputctl.exe"
+      },
+      {
+        "from": "native/vigem/LICENSE",
+        "to": "licencas/ViGEmClient.txt"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Hiramachi1",
+        "repo": "Velum-App"
+      }
+    ]
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
