@@ -1,5 +1,12 @@
 # Novidades
 
+## 1.2.1
+
+- **Número do jogador certo:** o painel mostra o mesmo número que o jogo vê, também quando o seu controle liga depois do de quem assiste e muda a ordem.
+- **Controle preso no Jogador 1:** o Windows 11 não deixa mudar o número de um controle que considera parte do computador, o que acontece com algumas portas USB. O painel agora avisa e diz como resolver.
+
+O app já instalado se atualiza sozinho. Na primeira vez, baixe o `Velum-Setup-1.2.1.exe`. O instalador ainda não tem assinatura digital: se o Windows avisar que não reconhece o app, clique em **Mais informações** e em **Executar assim mesmo**.
+
 ## 1.2.0
 
 Para jogar junto.

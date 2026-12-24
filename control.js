@@ -63,7 +63,8 @@ function createControl({ getWindow, isPage, onChange, icon }) {
   let ready = null; // promessa do primeiro "ready"
   let source = null; // a fonte no ar, do desktopCapturer
   let driver = 'unknown';
-  let players = [];
+  let players = []; // os números dos controles ligados neste PC
+  let fixed = null; // qual deles o Windows não deixa mudar
   let controlling = []; // nomes de quem está com algum controle
   let typed = { scan: 0, at: 0 }; // a última tecla que veio de longe
   let installing = null;
@@ -113,7 +114,8 @@ function createControl({ getWindow, isPage, onChange, icon }) {
       case 'gone': emit({ type: 'gone', slot: n[0] }); return;
       case 'busy':
         players = rest[0] === '-' ? [] : rest[0].split(',').map(Number);
-        emit({ type: 'busy', players });
+        fixed = n[1] || null;
+        emit({ type: 'busy', players, fixed });
         return;
       case 'rumble': emit({ type: 'rumble', slot: n[0], lo: n[1], hi: n[2] }); return;
       case 'cursor': emit({ type: 'cursor', on: n[0] === 1 }); return;
@@ -125,7 +127,7 @@ function createControl({ getWindow, isPage, onChange, icon }) {
 
   function start() {
     if (ready) return ready;
-    if (!available) return Promise.resolve({ ok: false, driver, players });
+    if (!available) return Promise.resolve({ ok: false, driver, players, fixed });
     ready = new Promise((resolve) => {
       driver = 'unknown';
       const child = spawn(INPUTCTL, [String(process.pid), ...(DRY ? ['--dry'] : [])], {
@@ -145,14 +147,14 @@ function createControl({ getWindow, isPage, onChange, icon }) {
           if (proc !== child && !line.startsWith('dry')) continue;
           if (line.trim() === 'ready') {
             aim();
-            resolve({ ok: true, driver, players });
+            resolve({ ok: true, driver, players, fixed });
           } else heard(line);
         }
       });
       child.stderr.on('data', (d) => console.error(String(d).trim()));
       child.stdin.on('error', () => {}); // ele saiu enquanto escrevíamos
       const over = () => {
-        resolve({ ok: false, driver, players });
+        resolve({ ok: false, driver, players, fixed });
         if (proc !== child) return;
         // Caiu sozinho. Quem controlava precisa saber que parou.
         proc = null;
@@ -263,7 +265,7 @@ function createControl({ getWindow, isPage, onChange, icon }) {
   /* ---- a página --------------------------------------------------------------- */
 
   ipcMain.handle('velum:control-start', (e) => (
-    isPage(e) ? start() : { ok: false, driver, players }
+    isPage(e) ? start() : { ok: false, driver, players, fixed }
   ));
 
   ipcMain.handle('velum:control-allow', async (e, id, name) => {

@@ -45,11 +45,11 @@ ele saiu ([receita](.github/workflows/app.yml),
 que você baixou, com o [GitHub CLI](https://cli.github.com):
 
 ```powershell
-gh attestation verify Velum-Setup-1.2.0.exe --repo Hiramachi1/Velum-App
+gh attestation verify Velum-Setup-1.2.1.exe --repo Hiramachi1/Velum-App
 ```
 
 Sem ele, compare o SHA-256 da página da versão com o de
-`Get-FileHash Velum-Setup-1.2.0.exe`.
+`Get-FileHash Velum-Setup-1.2.1.exe`.
 
 ## Com quem ele se comunica
 

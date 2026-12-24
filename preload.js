@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Controle remoto (ver control.js): quem assiste controla este computador. Só no
 // Windows, que é onde o inputctl.exe existe.
 const control = {
-  // Liga o inputctl. { ok, driver, players }
+  // Liga o inputctl. { ok, driver, players, fixed }
   start: () => ipcRenderer.invoke('velum:control-start'),
   // Pergunta, numa janela do app, se a pessoa pode usar teclado e mouse.
   allow: (id, name) => ipcRenderer.invoke('velum:control-allow', id, name),

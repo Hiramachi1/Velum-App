@@ -24,9 +24,10 @@
 // Avisos:
 //   driver ok|missing|error  o ViGEmBus, que cria os controles virtuais
 //   ready                    já aceita ordens
-//   pad <s> <jogador>        o controle s ligou, e o Windows o fez jogador 1..4
+//   pad <s> <jogador>        o jogo vê o controle s como jogador 1..4; repete se mudar
 //   gone <s>                 o controle s não pôde ser ligado
-//   busy <1,2,..|->          jogadores ocupados por controles do próprio PC
+//   busy <1,2,..|-> <1|->    jogadores ocupados por controles do próprio PC, e qual
+//                            deles o Windows não deixa mudar de número
 //   rumble <s> <grave> <agudo>
 //   cursor <0|1>             se o cursor do Windows está visível
 //   blocked admin|velum|focus
@@ -41,6 +42,9 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <xinput.h>
+#include <initguid.h>
+#include <devpkey.h>
+#include <cfgmgr32.h>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
@@ -60,6 +64,7 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "setupapi.lib")
+#pragma comment(lib, "cfgmgr32.lib")
 
 static bool dry = false;
 static DWORD velumPid = 0;
@@ -351,8 +356,11 @@ struct Pad {
   std::atomic<bool> leaving{false};  // mandaram desligar enquanto ligava
   std::atomic<int> player{0};
   int slot = 0;
+  int maybe = 0;  // o número que acabou de aparecer, ainda por confirmar
+  int told = 0;  // o último que o Velum soube
   std::mutex m;  // want e o envio dele: a ordem chega de uma thread, o ligar de outra
   XUSB_REPORT want = {};
+  XUSB_REPORT sent[4] = {};  // os últimos enviados, o mais novo primeiro
 };
 
 static PVIGEM_CLIENT vigem = nullptr;
@@ -360,7 +368,6 @@ static std::unique_ptr<Pad> pads[4];
 static std::atomic<int> plugsPending{0};
 // O que o driver avisa de cada controle, por fora do Pad: o aviso vem de uma
 // thread dele, que pode chegar junto com o desligar.
-static std::atomic<int> leds[4] = {-1, -1, -1, -1};
 static std::atomic<int> motors[4] = {0, 0, 0, 0};
 
 static void connectDriver() {
@@ -377,14 +384,22 @@ static void connectDriver() {
   say(err == VIGEM_ERROR_BUS_NOT_FOUND ? "driver missing" : "driver error");
 }
 
-// O LED de um controle de Xbox mostra o número do jogador, e é o Windows que o
-// acende: é por ele que se sabe quem é quem. (vigem_target_x360_get_user_index
-// parece feita para isso, mas na 1.22 responde 0 para todos.)
-static VOID CALLBACK onNotice(PVIGEM_CLIENT, PVIGEM_TARGET, UCHAR large, UCHAR small_, UCHAR led, LPVOID user) {
+static VOID CALLBACK onNotice(PVIGEM_CLIENT, PVIGEM_TARGET, UCHAR large, UCHAR small_, UCHAR, LPVOID user) {
   const int s = int(reinterpret_cast<intptr_t>(user));
-  if (led < 4) leds[s] = led;
   const int both = large << 8 | small_;
   if (motors[s].exchange(both) != both && !quitting) say("rumble %d %d %d", s, large, small_);
+}
+
+// Cada controle virtual leva uma marca nos três últimos bits dos analógicos, uma
+// folga de 0,02% que jogo nenhum nota. É por ela que se acha o controle do lado de
+// cá, em numberPads. Chamar com o p.m na mão.
+static void deliver(Pad& p, XUSB_REPORT r) {
+  for (SHORT* axis : {&r.sThumbLX, &r.sThumbLY, &r.sThumbRX, &r.sThumbRY}) {
+    *axis = SHORT((*axis & ~7) | (p.slot + 1));
+  }
+  for (int i = 3; i > 0; i--) p.sent[i] = p.sent[i - 1];
+  p.sent[0] = r;
+  vigem_target_x360_update(vigem, p.handle, r);
 }
 
 // Todo controle virtual nasce com os analógicos tortos, e o driver ignora um
@@ -393,9 +408,9 @@ static VOID CALLBACK onNotice(PVIGEM_CLIENT, PVIGEM_TARGET, UCHAR large, UCHAR s
 static void settle(Pad& p) {
   std::lock_guard<std::mutex> lock(p.m);
   XUSB_REPORT r = p.want;
-  r.sThumbLX ^= 1;
-  vigem_target_x360_update(vigem, p.handle, r);
-  vigem_target_x360_update(vigem, p.handle, p.want);
+  r.sThumbLX ^= 8;
+  deliver(p, r);
+  deliver(p, p.want);
 }
 
 static void unplug(int s);
@@ -420,7 +435,6 @@ static void plug(int s) {
   }
   if (!vigem) { p->dead = true; say("gone %d", s); return; }
   plugsPending++;
-  leds[s] = -1;
   motors[s] = 0;
   p->plugging = std::thread([p] {
     p->handle = vigem_target_x360_alloc();
@@ -433,13 +447,8 @@ static void plug(int s) {
     }
     vigem_target_x360_register_notification(vigem, p->handle, onNotice,
                                             reinterpret_cast<LPVOID>(intptr_t(p->slot)));
-    p->ready = true;
     settle(*p);
-    // O número só existe depois que o Windows termina de instalar. Se demorar
-    // mais que isto, quem conta é numberPads.
-    for (int i = 0; i < 300 && !quitting && !p->leaving && leds[p->slot] < 0; i++) Sleep(10);
-    p->player = leds[p->slot] + 1;
-    say("pad %d %d", p->slot, p->player.load());
+    p->ready = true;  // daqui em diante o numberPads procura o número dele
     plugsPending--;
     // O jogo pode ter lido o estado torto antes do primeiro acerto.
     for (int i = 0; i < 15 && !quitting && !p->leaving; i++) { Sleep(20); settle(*p); }
@@ -478,44 +487,133 @@ static void drive(int s, const int* v) {
   Pad& p = *pads[s];
   std::lock_guard<std::mutex> lock(p.m);
   p.want = r;
-  if (p.ready) vigem_target_x360_update(vigem, p.handle, r);
+  if (p.ready) deliver(p, r);
 }
 
-// O Windows pode acender o número depois, ou trocá-lo.
-static void numberPads() {
-  for (auto& p : pads) {
-    if (dry || !p || !p->ready || plugsPending || leds[p->slot] < 0) continue;
-    const int n = leds[p->slot] + 1;
-    if (p->player.exchange(n) != n) say("pad %d %d", p->slot, n);
-  }
-}
+/* ---- quem o jogo vê em cada número -------------------------------------------------- */
 
-/* ---- o que muda sozinho no PC ------------------------------------------------------ */
+static XINPUT_STATE seen[4];
+static bool here[4] = {};
 
-// Controles ligados no próprio computador também são jogadores.
-static void reportBusy(bool force) {
+static void look(bool absentToo) {
   using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
   static const GetState getState = [] {
     HMODULE dll = LoadLibraryW(L"xinput1_4.dll");
     return dll ? reinterpret_cast<GetState>(GetProcAddress(dll, "XInputGetState")) : nullptr;
   }();
-  static std::string last;
-  // Um controle nosso que ainda não sabe o próprio número pareceria do PC.
-  if (plugsPending) return;
-  for (auto& p : pads) if (p && !p->dead && !p->player) return;
-  std::string list;
   for (DWORD i = 0; i < 4 && getState; i++) {
+    if (here[i] || absentToo) here[i] = getState(i, &seen[i]) == ERROR_SUCCESS;
+  }
+}
+
+static void tellNumber(Pad& p) {
+  p.told = p.player;
+  say("pad %d %d", p.slot, p.told);
+}
+
+// O número de cada controle virtual, perguntado do mesmo jeito que o jogo
+// pergunta: lendo os quatro e vendo em qual está o que mandamos. O LED também diz um
+// número, mas nem sempre o certo: o Windows 11 mostra como 1 o controle que
+// considera parte do computador, e o LED dos outros continua com o número antigo.
+// Responde se todos foram achados, e no mesmo lugar de antes.
+static bool numberPads() {
+  static_assert(sizeof(XUSB_REPORT) == sizeof(XINPUT_GAMEPAD), "mesmos campos, na mesma ordem");
+  bool settled = true;
+  for (auto& p : pads) {
+    if (dry || !p || p->dead) continue;
+    int at = 0;
+    if (p->ready) {
+      std::lock_guard<std::mutex> lock(p->m);
+      for (int i = 0; i < 4 && !at; i++) {
+        for (const XUSB_REPORT& r : p->sent) {
+          if (here[i] && memcmp(&r, &seen[i].Gamepad, sizeof r) == 0) at = i + 1;
+        }
+      }
+    }
+    if (at && at == p->player) { p->maybe = 0; continue; }
+    settled = false;
+    // Duas leituras seguidas: no meio de uma troca o XInput responde misturado.
+    if (at && at == p->maybe) {
+      p->player = at;
+      p->maybe = 0;
+      if (!p->told) tellNumber(*p);
+    } else {
+      p->maybe = at;
+    }
+  }
+  return settled;
+}
+
+/* ---- o que muda sozinho no PC ------------------------------------------------------ */
+
+DEFINE_GUID(XUSB_INTERFACE, 0xEC87F1E3, 0xC13B, 0x4100, 0xB5, 0xF7, 0x8B, 0x84, 0xD5, 0x42, 0x60, 0xCB);
+// O contêiner de tudo que o Windows considera parte do próprio computador.
+DEFINE_GUID(THIS_COMPUTER, 0x00000000, 0x0000, 0x0000, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF);
+
+static std::atomic<ULONGLONG> changedAt{0};
+static DWORD CALLBACK onDevice(HCMNOTIFICATION, PVOID, CM_NOTIFY_ACTION, PCM_NOTIFY_EVENT_DATA, DWORD) {
+  changedAt = GetTickCount64();
+  return ERROR_SUCCESS;
+}
+
+// Se há um controle que o XInput do Windows 11 trata como embutido, igual ao de um
+// portátil: ele é sempre o jogador 1. Acontece também com um receptor numa porta USB
+// que a placa-mãe declara como interna. O XInput acende o LED de todos os outros, e
+// o desse não; onde essa regra não existe, o LED dele acende como o de qualquer um.
+static bool builtIn() {
+  wchar_t list[4096] = {};
+  if (CM_Get_Device_Interface_ListW(const_cast<GUID*>(&XUSB_INTERFACE), nullptr, list, ARRAYSIZE(list),
+                                    CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS) return false;
+  for (const wchar_t* path = list; *path; path += wcslen(path) + 1) {
+    wchar_t id[MAX_DEVICE_ID_LEN] = {};
+    DEVPROPTYPE type;
+    ULONG size = sizeof id;
+    DEVINST dev;
+    GUID container = {};
+    if (CM_Get_Device_Interface_PropertyW(path, &DEVPKEY_Device_InstanceId, &type,
+                                          reinterpret_cast<BYTE*>(id), &size, 0) != CR_SUCCESS) continue;
+    if (CM_Locate_DevNodeW(&dev, id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) continue;
+    size = sizeof container;
+    if (CM_Get_DevNode_PropertyW(dev, &DEVPKEY_Device_ContainerId, &type, reinterpret_cast<BYTE*>(&container),
+                                 &size, 0) != CR_SUCCESS || !IsEqualGUID(container, THIS_COMPUTER)) continue;
+    HANDLE h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) continue;
+    BYTE ask[3] = {1, 1, 0}, led[3] = {};
+    DWORD n = 0;
+    const BOOL ok = DeviceIoControl(h, 0x8000E008, ask, sizeof ask, led, sizeof led, &n, nullptr);
+    CloseHandle(h);
+    if (ok && (led[2] < 6 || led[2] > 9)) return true;
+  }
+  return false;
+}
+
+// Controles ligados no próprio computador também são jogadores. Se um deles empurrou
+// um virtual para outro número, primeiro se diz quem chegou, e depois quem mudou.
+static void reportBusy(bool force) {
+  static std::string last, before;
+  static ULONGLONG asked = 0;
+  std::string list;
+  for (int i = 0; i < 4; i++) {
     bool ours = false;
-    for (auto& p : pads) if (p && p->player == int(i) + 1) ours = true;
-    XINPUT_STATE state;
-    if (ours || getState(i, &state) != ERROR_SUCCESS) continue;
+    for (auto& p : pads) if (p && p->player == i + 1) ours = true;
+    if (ours || !here[i]) continue;
     if (!list.empty()) list += ',';
     list += std::to_string(i + 1);
   }
   if (list.empty()) list = "-";
-  if (!force && list == last) return;
-  last = list;
-  say("busy %s", list.c_str());
+  // Firme por duas voltas, porque um controle que acabou de ligar ainda se acomoda.
+  const bool firm = list == before;
+  before = list;
+  if (!force && !firm) return;
+  const ULONGLONG change = changedAt;
+  if (force || change != asked || last.compare(0, last.find(' '), list) != 0) {
+    asked = change;
+    const std::string now = list + (list[0] == '1' && builtIn() ? " 1" : " -");
+    if (now != last) say("busy %s", now.c_str());
+    last = now;
+  }
+  for (auto& p : pads) if (p && p->told && p->told != p->player) tellNumber(*p);
 }
 
 static bool cursorVisible() {
@@ -575,9 +673,12 @@ static void watch() {
       say("cursor %d", shown);
     }
     std::lock_guard<std::mutex> lock(state);
-    numberPads();
-    // Perguntar por um controle ausente custa caro ao XInput; devagar basta.
-    if (tick % 30 == 29) reportBusy(false);
+    // Perguntar por um controle ausente custa caro ao XInput: devagar basta, menos
+    // quando algo acabou de ligar ou desligar.
+    bool waiting = GetTickCount64() - changedAt < 2000;
+    for (auto& p : pads) if (p && p->ready && !p->player) waiting = true;
+    look(waiting || tick % 30 == 29);
+    if (numberPads() && !plugsPending) reportBusy(false);
   }
 }
 
@@ -591,7 +692,14 @@ int main(int argc, char** argv) {
   // Sem isto o Windows entrega coordenadas já divididas pela escala da tela.
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+  CM_NOTIFY_FILTER filter = {sizeof filter};
+  filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;
+  filter.u.DeviceInterface.ClassGuid = XUSB_INTERFACE;
+  HCMNOTIFICATION notification = nullptr;
+  CM_Register_Notification(&filter, nullptr, onDevice, &notification);
+
   connectDriver();
+  look(true);
   reportBusy(true);
   say("ready");
 
@@ -603,6 +711,7 @@ int main(int argc, char** argv) {
   }
 
   quitting = true;
+  if (notification) CM_Unregister_Notification(notification);
   watcher.join();
   releaseAll();
   for (int s = 0; s < 4; s++) unplug(s);
