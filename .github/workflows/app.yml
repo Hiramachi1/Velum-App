@@ -1,0 +1,122 @@
+# Gera o instalador a partir do código deste repositório.
+#
+# A cada envio para o main: gera, instala e abre o app, sem publicar nada.
+# Numa tag como v1.2.3: faz o mesmo e, se tudo passar, publica o lançamento.
+name: App
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  gerar:
+    name: Gerar e testar
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Conferir se a tag é a versão do app
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          versao="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$versao" ]; then
+            echo "::error::A tag é $GITHUB_REF_NAME, mas o package.json diz $versao"
+            exit 1
+          fi
+
+      - run: npm ci
+
+      # audiocap.exe, inputctl.exe e o instalador.
+      - run: npm run dist
+
+      # Esta máquina é descartável: dá para instalar de verdade e ver se abre.
+      - name: Instalar e abrir
+        shell: pwsh
+        run: |
+          $setup = Get-Item release/Velum-Setup-*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $pasta = Join-Path $env:LOCALAPPDATA 'Programs/velum-desktop'
+          foreach ($f in 'Velum.exe', 'resources/audiocap.exe', 'resources/inputctl.exe', 'resources/app-update.yml') {
+            if (-not (Test-Path (Join-Path $pasta $f))) { throw "Faltou $f na instalação" }
+          }
+          $app = Start-Process (Join-Path $pasta 'Velum.exe') -ArgumentList '--remote-debugging-port=9222' -PassThru
+          $url = $null
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            if ($app.HasExited) { throw "O app fechou sozinho (código $($app.ExitCode))" }
+            try { $url = (Invoke-RestMethod http://127.0.0.1:9222/json | Where-Object type -eq page | Select-Object -First 1).url } catch { }
+            if ($url -like 'https://velum.hiramachi.dev/*') { break }
+          }
+          if ($url -notlike 'https://velum.hiramachi.dev/*') { throw "O app abriu, mas não chegou ao site (página: $url)" }
+          "Instalou, abriu e carregou $url"
+          Stop-Process -Id $app.Id -Force
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador
+          path: |
+            release/Velum-Setup-*.exe
+            release/Velum-Setup-*.exe.blockmap
+            release/latest.yml
+          if-no-files-found: error
+          retention-days: 7
+
+  publicar:
+    name: Publicar
+    if: github.ref_type == 'tag'
+    needs: gerar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # criar o lançamento
+      id-token: write # assinar de onde o instalador veio
+      attestations: write # guardar essa assinatura
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: instalador
+          path: instalador
+
+      # Prova pública de que este arquivo saiu deste código e desta execução.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: instalador/*.exe
+
+      - name: Criar o lançamento
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          tr -d '\r' < CHANGELOG.md | awk -v titulo="## $versao" '$0 == titulo { p = 1; next } /^## / { p = 0 } p' > notas.md
+          if ! grep -q '[^[:space:]]' notas.md; then
+            echo "::error::Falta a seção \"## $versao\" no CHANGELOG.md"
+            exit 1
+          fi
+          exe="Velum-Setup-$versao.exe"
+          soma="$(sha256sum "instalador/$exe" | cut -d' ' -f1)"
+          {
+            echo
+            echo "Gerado pelo GitHub a partir [deste código]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME), [nesta execução]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            echo
+            echo "SHA-256 de \`$exe\`: \`$soma\`"
+          } >> notas.md
+          # O gh envia os arquivos primeiro e só então torna o lançamento público.
+          gh release create "$GITHUB_REF_NAME" instalador/* --verify-tag --title "Velum $versao" --notes-file notas.md

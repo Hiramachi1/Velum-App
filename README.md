@@ -35,6 +35,20 @@ app, e não no site:
 - **Ctrl+Shift+X** corta tudo na hora;
 - dentro do app só carregam páginas e scripts do Velum.
 
+## O instalador vem deste código
+
+O GitHub gera o instalador a partir destes arquivos, numa máquina dele, e assina de onde
+ele saiu ([receita](.github/workflows/app.yml),
+[execuções](https://github.com/Hiramachi1/Velum-App/actions)). Para conferir o arquivo
+que você baixou, com o [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify Velum-Setup-1.1.0.exe --repo Hiramachi1/Velum-App
+```
+
+Sem ele, compare o SHA-256 da página da versão com o de
+`Get-FileHash Velum-Setup-1.1.0.exe`.
+
 ## Com quem ele se comunica
 
 - `velum.hiramachi.dev`: o site, e o servidor que apresenta uma pessoa à outra;

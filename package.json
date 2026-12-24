@@ -10,8 +10,7 @@
     "dev": "cross-env VELUM_URL=http://localhost:5173 electron .",
     "native": "native\\build.cmd",
     "icon": "electron scripts/icon.js",
-    "dist": "npm run native && electron-builder --win",
-    "release": "npm run native && electron-builder --win --publish always"
+    "dist": "npm run native && electron-builder --win --publish never"
   },
   "build": {
     "appId": "dev.hiramachi.velum",
@@ -45,7 +44,8 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "extraResources": [
       {
