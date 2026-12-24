@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const { execFile, spawn } = require('node:child_process');
 
 const { createControl } = require('./control.js');
+const { findGame } = require('./game.js');
 
 const ORIGIN = process.env.VELUM_URL || 'https://velum.hiramachi.dev';
 const PROTOCOL = 'velum';
@@ -130,6 +131,11 @@ if (process.defaultApp && process.argv[1]) {
 // A captura não pode ser estrangulada quando a janela fica atrás de um jogo.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+// Sem isto a qualidade Jogo sai pelo processador. O Chromium trata uma tela em
+// movimento como câmera e abre o codificador da placa esperando quadros que já
+// estão nela; os da captura não estão, e ele desiste da placa no primeiro. A
+// página sabe que pode contar com isto pelo hardwareMotion do preload.
+app.commandLine.appendSwitch('disable-video-capture-use-gpu-memory-buffer');
 
 /* ---- tamanho e posição da janela ----------------------------------------- */
 // Guardados em userData/window-state.json: o retângulo "normal" (o de antes de
@@ -328,7 +334,7 @@ function guardPermissions() {
   ses.setDisplayMediaRequestHandler(async (request, callback) => {
     if (!ours(request.securityOrigin ?? request.frame?.url)) return callback({});
     try {
-      const picked = await pickSource();
+      const picked = await takeGame() ?? await pickSource();
       stopAppAudio();
       if (!picked) return callback({});
       const { source, withAudio, muted } = picked;
@@ -348,6 +354,17 @@ function guardPermissions() {
   }, { useSystemPicker: false });
 
   ipcMain.on('velum:audio-stop', () => stopAppAudio());
+
+  // A página recebe só o nome, e só pode pedir "o jogo": qual janela é essa quem
+  // decide é o app, então isto não serve para mostrar outra coisa sem o seletor.
+  ipcMain.handle('velum:game-open', async (e) => {
+    if (!isPage(e)) return null;
+    const game = await openGame();
+    return game && { name: game.name, minimized: game.minimized };
+  });
+  ipcMain.handle('velum:game-share', (e) => {
+    if (isPage(e)) gameAsked = Date.now();
+  });
 
   ipcMain.on('velum:leave-warning', (e, text) => {
     if (win && !win.isDestroyed() && e.sender === win.webContents) {
@@ -391,6 +408,31 @@ function guardPermissions() {
     else if (action === 'close') win.close();
     else if (action === 'state') e.sender.send('velum:maximized', win.isMaximized());
   });
+}
+
+/* ---- jogo aberto ---------------------------------------------------------- */
+
+// Quando a página pediu para compartilhar o jogo, sem o seletor. Vale uma vez, e
+// por pouco tempo: um pedido esquecido não pode decidir a próxima captura.
+let gameAsked = 0;
+
+const openGame = () => (process.platform === 'win32' && fs.existsSync(AUDIOCAP)
+  ? findGame(AUDIOCAP)
+  : Promise.resolve(null));
+
+// Os ids do desktopCapturer são "window:<hwnd>:0".
+const isWindow = (source, hwnd) => source.id.startsWith(`window:${hwnd}:`);
+
+async function takeGame() {
+  const asked = Date.now() - gameAsked < 10_000;
+  gameAsked = 0;
+  if (!asked) return null;
+  const [game, windows] = await Promise.all([
+    openGame(),
+    desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }),
+  ]);
+  const source = game && windows.find((s) => isWindow(s, game.hwnd));
+  return source ? { source, withAudio: true, muted: [] } : null;
 }
 
 /* ---- áudio por aplicativo ------------------------------------------------ */
@@ -496,16 +538,21 @@ function pickSource() {
     };
 
     ipcMain.handle('picker:sources', async () => {
-      sources = await desktopCapturer.getSources({
-        types: ['screen', 'window'],
-        thumbnailSize: { width: 400, height: 225 },
-        fetchWindowIcons: true,
-      });
+      const [found, game] = await Promise.all([
+        desktopCapturer.getSources({
+          types: ['screen', 'window'],
+          thumbnailSize: { width: 400, height: 225 },
+          fetchWindowIcons: true,
+        }),
+        openGame(),
+      ]);
+      sources = found;
       const selfId = win?.getMediaSourceId?.();
       return sources
         .filter((s) => s.id !== selfId)
         .map((s) => ({
           id: s.id,
+          game: !!game && isWindow(s, game.hwnd),
           name: s.name,
           kind: s.id.startsWith('screen:') ? 'screen' : 'window',
           thumb: s.thumbnail.isEmpty() ? null : s.thumbnail.toDataURL(),

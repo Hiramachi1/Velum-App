@@ -34,6 +34,15 @@ contextBridge.exposeInMainWorld('velumDesktop', {
   setCapturing(on) {
     ipcRenderer.send('velum:capturing', !!on);
   },
+  // Este app codifica vídeo em movimento na placa (a chave está no main.js). Num
+  // app sem isto, a página contorna de outro jeito.
+  hardwareMotion: true,
+  // O jogo da Steam aberto agora: { name, minimized } ou null. share() faz o
+  // próximo getDisplayMedia ir direto para ele, sem o seletor.
+  game: {
+    open: () => ipcRenderer.invoke('velum:game-open'),
+    share: () => ipcRenderer.invoke('velum:game-share'),
+  },
   // Áudio por aplicativo: PCM float32 48 kHz estéreo intercalado, em pedaços
   // de ~20 ms, vindo do audiocap.exe pelo processo principal.
   appAudio: true,

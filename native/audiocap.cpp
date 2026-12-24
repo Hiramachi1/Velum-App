@@ -6,6 +6,7 @@
 //   audiocap exclude <pid>       som de tudo, menos esse processo
 //   audiocap mix <pid,pid,...>   som de cada app com áudio, menos os listados
 //   audiocap list                lista os apps com sessão de áudio
+//   audiocap windows             lista as janelas abertas
 //
 // Os quatro primeiros escrevem em stdout PCM float32, 48 kHz, estéreo,
 // intercalado, e terminam quando stdout fecha (o app matou o pipe) ou em erro,
@@ -14,6 +15,10 @@
 // "list" escreve uma linha por app, "<pid>\t<caminho do .exe>" em UTF-8, e
 // sai. Um app é a raiz da árvore de processos de mesmo executável: as abas do
 // Chrome tocam num chrome.exe filho, mas o app é o chrome.exe de cima.
+//
+// "windows" não tem a ver com som: diz de qual programa é cada janela, para o app
+// achar a do jogo (desktop/game.js). Uma linha por janela, em UTF-8:
+// "<hwnd>\t<largura>\t<altura>\t<1 se minimizada>\t<caminho do .exe>".
 //
 // "mix" existe porque o Windows só exclui UMA árvore por captura: para "tudo
 // menos o Spotify e o Discord", abre uma captura "só este app" para cada um
@@ -207,20 +212,50 @@ static std::unordered_set<DWORD> audioRoots() {
   return roots;
 }
 
+// O caminho do .exe em UTF-8, vazio se o Windows não deixar ver.
+static std::string exePath(DWORD pid) {
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!h) return {};
+  wchar_t path[MAX_PATH * 2];
+  DWORD len = ARRAYSIZE(path);
+  const BOOL ok = QueryFullProcessImageNameW(h, 0, path, &len);
+  CloseHandle(h);
+  if (!ok) return {};
+  char utf8[MAX_PATH * 6];
+  const int n = WideCharToMultiByte(CP_UTF8, 0, path, int(len), utf8, sizeof(utf8), nullptr, nullptr);
+  return n > 0 ? std::string(utf8, size_t(n)) : std::string();
+}
+
 static int listApps() {
   for (DWORD pid : audioRoots()) {
-    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) continue;
-    wchar_t path[MAX_PATH * 2];
-    DWORD len = ARRAYSIZE(path);
-    const BOOL ok = QueryFullProcessImageNameW(h, 0, path, &len);
-    CloseHandle(h);
-    if (!ok) continue;
-    char utf8[MAX_PATH * 6];
-    const int n = WideCharToMultiByte(CP_UTF8, 0, path, int(len), utf8, sizeof(utf8), nullptr, nullptr);
-    if (n <= 0) continue;
-    printf("%lu\t%.*s\n", (unsigned long)pid, n, utf8);
+    const std::string exe = exePath(pid);
+    if (!exe.empty()) printf("%lu\t%s\n", (unsigned long)pid, exe.c_str());
   }
+  fflush(stdout);
+  return 0;
+}
+
+// As mesmas que o seletor mostraria: visíveis, com título e sem dona. As
+// minimizadas entram marcadas, porque não dá para capturá-las e o app avisa.
+// Console fica de fora: o Windows diz que ele é do programa que o abriu, e jogo
+// com mods (BepInEx) abre um antes da própria janela.
+static BOOL CALLBACK printWindow(HWND hwnd, LPARAM) {
+  if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) || !GetWindowTextLengthW(hwnd)) return TRUE;
+  wchar_t cls[64];
+  if (GetClassNameW(hwnd, cls, ARRAYSIZE(cls)) && wcscmp(cls, L"ConsoleWindowClass") == 0) return TRUE;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  const std::string exe = pid ? exePath(pid) : std::string();
+  if (exe.empty()) return TRUE;
+  RECT r{};
+  GetWindowRect(hwnd, &r);
+  printf("%llu\t%ld\t%ld\t%d\t%s\n", (unsigned long long)reinterpret_cast<uintptr_t>(hwnd),
+         r.right - r.left, r.bottom - r.top, IsIconic(hwnd) ? 1 : 0, exe.c_str());
+  return TRUE;
+}
+
+static int listWindows() {
+  EnumWindows(printWindow, 0);
   fflush(stdout);
   return 0;
 }
@@ -366,11 +401,13 @@ static int single(DWORD pid, bool exclude) {
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   const bool isList = strcmp(mode, "list") == 0;
-  if ((isList && argc != 2) || (!isList && argc != 3)) {
-    fprintf(stderr, "uso: audiocap window|include|exclude <id> | mix <pid,...> | list\n");
+  const bool isWindows = strcmp(mode, "windows") == 0;
+  if (argc != (isList || isWindows ? 2 : 3)) {
+    fprintf(stderr, "uso: audiocap window|include|exclude <id> | mix <pid,...> | list | windows\n");
     return 2;
   }
   _setmode(_fileno(stdout), _O_BINARY);
+  if (isWindows) return listWindows();
 
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(hr)) return fail("CoInitializeEx", hr);

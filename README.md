@@ -12,6 +12,7 @@ Este repositório tem o código do app, para você ler antes de baixar.
 
 - Compartilha o som do computador ou só o dos programas que você escolher.
 - Passa o teclado, o mouse ou um controle para quem assiste, para jogar junto.
+- Reconhece o jogo da Steam que está aberto e o compartilha com um clique.
 - Fica na bandeja, com um atalho para começar e parar de compartilhar
   (Ctrl+Shift+S).
 
@@ -20,10 +21,11 @@ Este repositório tem o código do app, para você ler antes de baixar.
 | Arquivo | O que faz |
 |---|---|
 | `main.js` | A janela, a bandeja, os atalhos, o seletor de tela e a atualização |
+| `game.js` | Descobre qual jogo da Steam está aberto, pela pasta do programa |
 | `control.js` | O controle remoto: quem pode, o pedido de permissão e o corte |
 | `preload.js` | Tudo o que o site consegue pedir ao app. O que não está aqui, ele não alcança |
 | `native/inputctl.cpp` | Aplica o teclado, o mouse e os controles virtuais no Windows |
-| `native/audiocap.cpp` | Captura o som dos programas escolhidos |
+| `native/audiocap.cpp` | Captura o som dos programas escolhidos e lista as janelas abertas |
 | `native/vigem/` | Biblioteca de terceiros dos controles virtuais (licença MIT) |
 
 **O que não está aqui:** a interface. O app abre o site `velum.hiramachi.dev`, e o
@@ -43,11 +45,11 @@ ele saiu ([receita](.github/workflows/app.yml),
 que você baixou, com o [GitHub CLI](https://cli.github.com):
 
 ```powershell
-gh attestation verify Velum-Setup-1.1.0.exe --repo Hiramachi1/Velum-App
+gh attestation verify Velum-Setup-1.2.0.exe --repo Hiramachi1/Velum-App
 ```
 
 Sem ele, compare o SHA-256 da página da versão com o de
-`Get-FileHash Velum-Setup-1.1.0.exe`.
+`Get-FileHash Velum-Setup-1.2.0.exe`.
 
 ## Com quem ele se comunica
 

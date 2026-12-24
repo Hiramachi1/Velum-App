@@ -5,6 +5,7 @@ const go = document.getElementById('go');
 let kind = 'window';
 let chosen = null;
 let list = [];
+let first = true;
 const sound = document.getElementById('sound');
 const appsBox = document.getElementById('apps');
 
@@ -57,7 +58,8 @@ function renderApps() {
 function render() {
   document.getElementById('note').textContent = NOTES[kind];
   renderApps();
-  const items = list.filter((s) => s.kind === kind);
+  // O jogo aberto primeiro; o resto na ordem do Windows.
+  const items = list.filter((s) => s.kind === kind).sort((a, b) => b.game - a.game);
   grid.replaceChildren();
   if (!items.length) {
     grid.append(el('p', { className: 'empty', textContent: 'Nada para mostrar aqui.' }));
@@ -68,6 +70,7 @@ function render() {
     const name = el('div', { className: 'name' }, [
       ...(s.icon ? [el('img', { src: s.icon, alt: '' })] : []),
       el('span', { textContent: s.name }),
+      ...(s.game ? [el('b', { className: 'tag', textContent: 'Jogo' })] : []),
     ]);
     const card = el('button', { className: `src${s.id === chosen ? ' on' : ''}`, title: s.name }, [thumb, name]);
     card.onclick = () => { chosen = s.id; go.disabled = false; render(); };
@@ -83,6 +86,11 @@ async function refresh() {
     window.picker.apps ? window.picker.apps().catch(() => []) : [],
   ]);
   if (chosen && !list.some((s) => s.id === chosen)) { chosen = null; go.disabled = true; }
+  // Com um jogo aberto, quase sempre é ele. Só na abertura: depois a escolha é
+  // de quem está olhando.
+  const game = first && list.find((s) => s.game);
+  if (game && !chosen) { chosen = game.id; go.disabled = false; }
+  first = false;
   render();
 }
 
