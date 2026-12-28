@@ -1,5 +1,12 @@
 # Novidades
 
+## 1.3.0
+
+- **Vários picture-in-picture ao mesmo tempo:** cada vídeo da sala abre na sua própria janela, sempre por cima. Dá para arrastar, mudar o tamanho, silenciar e voltar ao Velum por ela.
+- **Seletor de tela:** as janelas de picture-in-picture não aparecem na lista do que compartilhar.
+
+O app já instalado se atualiza sozinho. Na primeira vez, baixe o `Velum-Setup-1.3.0.exe`. O instalador ainda não tem assinatura digital: se o Windows avisar que não reconhece o app, clique em **Mais informações** e em **Executar assim mesmo**.
+
 ## 1.2.1
 
 - **Número do jogador certo:** o painel mostra o mesmo número que o jogo vê, também quando o seu controle liga depois do de quem assiste e muda a ordem.

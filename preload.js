@@ -43,6 +43,20 @@ contextBridge.exposeInMainWorld('velumDesktop', {
     open: () => ipcRenderer.invoke('velum:game-open'),
     share: () => ipcRenderer.invoke('velum:game-share'),
   },
+  // Picture-in-picture com mais de uma janela (ver pip.js). A página abre cada
+  // uma com window.open e desenha o vídeo; por aqui ela diz o tamanho dele, move
+  // a janela e fica sabendo quando a pessoa a fecha.
+  pip: {
+    fit: (name, width, height) => ipcRenderer.send('velum:pip', 'fit', name, width, height),
+    grab: (name) => ipcRenderer.send('velum:pip', 'grab', name),
+    drag: (name) => ipcRenderer.send('velum:pip', 'drag', name),
+    back: (name) => ipcRenderer.send('velum:pip', 'back', name),
+    onClosed(fn) {
+      const listener = (_e, name) => fn(name);
+      ipcRenderer.on('velum:pip-closed', listener);
+      return () => ipcRenderer.removeListener('velum:pip-closed', listener);
+    },
+  },
   // Áudio por aplicativo: PCM float32 48 kHz estéreo intercalado, em pedaços
   // de ~20 ms, vindo do audiocap.exe pelo processo principal.
   appAudio: true,

@@ -1,7 +1,7 @@
 {
   "name": "velum-desktop",
   "productName": "Velum",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "description": "Velum para desktop: compartilhamento de tela com seletor nativo e som do sistema",
   "main": "main.js",
@@ -19,6 +19,7 @@
       "main.js",
       "control.js",
       "game.js",
+      "pip.js",
       "preload.js",
       "picker-preload.js",
       "picker.html",

@@ -18,6 +18,7 @@ const { execFile, spawn } = require('node:child_process');
 
 const { createControl } = require('./control.js');
 const { findGame } = require('./game.js');
+const { createPip } = require('./pip.js');
 
 const ORIGIN = process.env.VELUM_URL || 'https://velum.hiramachi.dev';
 const PROTOCOL = 'velum';
@@ -41,6 +42,8 @@ let fromShortcut = false;
 let capturing = false;
 // O controle remoto (ver control.js); existe depois que o app fica pronto.
 let control = null;
+// As janelas de picture-in-picture (ver pip.js); idem.
+let pip = null;
 
 const ICON = path.join(__dirname, 'build', 'icon.png');
 
@@ -200,10 +203,14 @@ function createWindow() {
   });
 
   // Links externos (termos, anúncios) abrem no navegador, não dentro do app.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!ours(url)) shell.openExternal(url);
+  // A única janela que a página abre é a de picture-in-picture.
+  win.webContents.setWindowOpenHandler((details) => {
+    const floating = ours(win.webContents.getURL()) && pip.request(details);
+    if (floating) return floating;
+    if (!ours(details.url)) shell.openExternal(details.url);
     return { action: 'deny' };
   });
+  win.webContents.on('did-create-window', (child, { frameName }) => pip.adopt(child, frameName));
   win.webContents.on('will-navigate', (e, url) => {
     if (ours(url)) return;
     e.preventDefault();
@@ -262,6 +269,7 @@ function createWindow() {
     sharing = false;
     capturing = false;
     control.setSource(null);
+    pip.closeAll();
     updateTray();
   });
   // Quem está olhando a janela vê o resultado do atalho na própria página.
@@ -291,6 +299,7 @@ function createWindow() {
     win = null;
     sharing = false;
     control.setSource(null);
+    pip.closeAll();
     updateTray();
   });
 }
@@ -547,9 +556,9 @@ function pickSource() {
         openGame(),
       ]);
       sources = found;
-      const selfId = win?.getMediaSourceId?.();
+      const own = [win?.getMediaSourceId?.(), ...pip.sourceIds()];
       return sources
-        .filter((s) => s.id !== selfId)
+        .filter((s) => !own.includes(s.id))
         .map((s) => ({
           id: s.id,
           game: !!game && isWindow(s, game.hwnd),
@@ -633,6 +642,7 @@ app.whenReady().then(() => {
   // (npm run dev) e agrupa as do instalado sob um nome genérico.
   app.setAppUserModelId('dev.hiramachi.velum');
   control = createControl({ getWindow: () => win, isPage, onChange: updateTray, icon: ICON });
+  pip = createPip({ getWindow: () => win, isPage, onBack: showWindow, icon: ICON });
   createTray();
   guardContent();
   guardPermissions();
